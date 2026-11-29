@@ -9,15 +9,25 @@ import {
     updateTarea,
     deleteTarea,
     getTareaDetalle,
+    getAllNotas,
     createNota,
     updateNota,
-    deleteNota
+    deleteNota,
+    getAllHistorial
 } from './services/api';
 import './App.css';
 
 const ESTADOS = ['Pendiente', 'En progreso', 'Completada'];
 const PRIORIDADES = ['Baja', 'Media', 'Alta'];
 const COLORES_SUGERIDOS = ['#4F46E5', '#10B981', '#F59E0B', '#EC4899', '#06B6D4', '#8B5CF6'];
+
+function formatoInputFechaLocal(isoString) {
+    if (!isoString) return '';
+    const fecha = new Date(isoString);
+    if (Number.isNaN(fecha.getTime())) return '';
+    const offsetMs = fecha.getTimezoneOffset() * 60000;
+    return new Date(fecha.getTime() - offsetMs).toISOString().slice(0, 16);
+}
 
 export default function App() {
     const [materias, setMaterias] = useState([]);
@@ -28,6 +38,12 @@ export default function App() {
     const [tareaSeleccionadaId, setTareaSeleccionadaId] = useState(null);
     const [detalle, setDetalle] = useState(null);
 
+    // Vista global de Historial / Notas
+    const [todasNotas, setTodasNotas] = useState([]);
+    const [todoHistorial, setTodoHistorial] = useState([]);
+    const [filtroTareaGlobal, setFiltroTareaGlobal] = useState('todas');
+
+    // Crear tarea
     const [mostrarFormTarea, setMostrarFormTarea] = useState(true);
     const [nuevaTarea, setNuevaTarea] = useState({
         materia_id: '',
@@ -38,6 +54,18 @@ export default function App() {
         estado: 'Pendiente'
     });
 
+    // Editar tarea
+    const [tareaEditandoId, setTareaEditandoId] = useState(null);
+    const [tareaEditForm, setTareaEditForm] = useState({
+        materia_id: '',
+        titulo: '',
+        descripcion: '',
+        fecha_entrega: '',
+        prioridad: 'Media',
+        estado: 'Pendiente'
+    });
+
+    // Materias
     const [nuevaMateria, setNuevaMateria] = useState({
         nombre: '',
         descripcion: '',
@@ -50,11 +78,13 @@ export default function App() {
         color: '#4F46E5'
     });
 
+    // Notas y checklist
     const [nuevaNota, setNuevaNota] = useState({
         titulo: '',
         contenido: '',
         etiquetasTexto: ''
     });
+    const [nuevoPasoChecklist, setNuevoPasoChecklist] = useState({});
 
     const [cargando, setCargando] = useState(true);
     const [errorMsg, setErrorMsg] = useState('');
@@ -108,9 +138,26 @@ export default function App() {
         }
     }
 
+    async function cargarVistaHistorialNotas() {
+        try {
+            setErrorMsg('');
+            const [notasData, histData] = await Promise.all([getAllNotas(), getAllHistorial()]);
+            setTodasNotas(Array.isArray(notasData) ? notasData : []);
+            setTodoHistorial(Array.isArray(histData) ? histData : []);
+        } catch (err) {
+            setErrorMsg(err.message);
+        }
+    }
+
     useEffect(() => {
         cargarDatosIniciales();
     }, []);
+
+    useEffect(() => {
+        if (seccionActiva === 'historial-notas') {
+            cargarVistaHistorialNotas();
+        }
+    }, [seccionActiva]);
 
     // --- Acciones de Materias ---
     async function handleCrearMateria(e) {
@@ -238,6 +285,56 @@ export default function App() {
         }
     }
 
+    function iniciarEdicionTarea(tarea) {
+        setTareaEditandoId(tarea.id);
+        setTareaEditForm({
+            materia_id: String(tarea.materia_id),
+            titulo: tarea.titulo || '',
+            descripcion: tarea.descripcion || '',
+            fecha_entrega: formatoInputFechaLocal(tarea.fecha_entrega),
+            prioridad: tarea.prioridad || 'Media',
+            estado: tarea.estado || 'Pendiente'
+        });
+    }
+
+    async function handleGuardarEdicionTarea(e, idTarea) {
+        e.preventDefault();
+        setErrorMsg('');
+        setAvisoMsg('');
+
+        try {
+            const payload = {
+                materia_id: Number(tareaEditForm.materia_id),
+                titulo: tareaEditForm.titulo.trim(),
+                descripcion: tareaEditForm.descripcion.trim() || null,
+                fecha_entrega: tareaEditForm.fecha_entrega
+                    ? new Date(tareaEditForm.fecha_entrega).toISOString()
+                    : null,
+                prioridad: tareaEditForm.prioridad,
+                estado: tareaEditForm.estado
+            };
+
+            const res = await updateTarea(idTarea, payload);
+            setTareaEditandoId(null);
+
+            const tars = await getTareas();
+            setTareas(tars);
+            if (tareaSeleccionadaId === idTarea) {
+                await cargarDetalle(idTarea);
+            }
+            if (seccionActiva === 'historial-notas') {
+                await cargarVistaHistorialNotas();
+            }
+
+            setAvisoMsg(
+                res.advertencia_historial ||
+                    'Tarea actualizada y cambios registrados en historial_cambios.'
+            );
+        } catch (err) {
+            setErrorMsg(err.message);
+        }
+    }
+
     async function handleCambiarEstado(idTarea, nuevoEstado) {
         setErrorMsg('');
         setAvisoMsg('');
@@ -247,6 +344,9 @@ export default function App() {
             setTareas(tars);
             if (tareaSeleccionadaId === idTarea) {
                 await cargarDetalle(idTarea);
+            }
+            if (seccionActiva === 'historial-notas') {
+                await cargarVistaHistorialNotas();
             }
             setAvisoMsg(`Estado actualizado a "${nuevoEstado}" y registrado en historial.`);
         } catch (err) {
@@ -259,6 +359,9 @@ export default function App() {
         setAvisoMsg('');
         try {
             await deleteTarea(idTarea);
+            if (tareaEditandoId === idTarea) {
+                setTareaEditandoId(null);
+            }
             const tars = await getTareas();
             setTareas(tars);
 
@@ -267,13 +370,16 @@ export default function App() {
                 setTareaSeleccionadaId(siguiente);
                 await cargarDetalle(siguiente);
             }
+            if (seccionActiva === 'historial-notas') {
+                await cargarVistaHistorialNotas();
+            }
             setAvisoMsg('Tarea eliminada y datos asociados limpiados.');
         } catch (err) {
             setErrorMsg(err.message);
         }
     }
 
-    // --- Acciones de Notas ---
+    // --- Acciones de Notas y Checklist ---
     async function handleCrearNota(e) {
         e.preventDefault();
         if (!tareaSeleccionadaId) return;
@@ -310,6 +416,32 @@ export default function App() {
         try {
             await updateNota(nota._id, { checklist: checklistActualizado });
             await cargarDetalle(tareaSeleccionadaId);
+            if (seccionActiva === 'historial-notas') {
+                await cargarVistaHistorialNotas();
+            }
+        } catch (err) {
+            setErrorMsg(err.message);
+        }
+    }
+
+    async function handleAgregarPasoChecklist(e, nota) {
+        e.preventDefault();
+        const texto = (nuevoPasoChecklist[nota._id] || '').trim();
+        if (!texto) return;
+
+        const checklistActualizado = [
+            ...(Array.isArray(nota.checklist) ? nota.checklist : []),
+            { texto, completado: false }
+        ];
+
+        try {
+            await updateNota(nota._id, { checklist: checklistActualizado });
+            setNuevoPasoChecklist((prev) => ({ ...prev, [nota._id]: '' }));
+            await cargarDetalle(tareaSeleccionadaId);
+            if (seccionActiva === 'historial-notas') {
+                await cargarVistaHistorialNotas();
+            }
+            setAvisoMsg('Paso agregado al checklist.');
         } catch (err) {
             setErrorMsg(err.message);
         }
@@ -319,6 +451,9 @@ export default function App() {
         try {
             await deleteNota(notaId);
             await cargarDetalle(tareaSeleccionadaId);
+            if (seccionActiva === 'historial-notas') {
+                await cargarVistaHistorialNotas();
+            }
             setAvisoMsg('Nota eliminada.');
         } catch (err) {
             setErrorMsg(err.message);
@@ -329,6 +464,16 @@ export default function App() {
         materiaFiltro === 'todas'
             ? tareas
             : tareas.filter((t) => String(t.materia_id) === String(materiaFiltro));
+
+    const notasFiltradasGlobales =
+        filtroTareaGlobal === 'todas'
+            ? todasNotas
+            : todasNotas.filter((n) => String(n.tarea_id) === String(filtroTareaGlobal));
+
+    const historialFiltradoGlobal =
+        filtroTareaGlobal === 'todas'
+            ? todoHistorial
+            : todoHistorial.filter((h) => String(h.tarea_id) === String(filtroTareaGlobal));
 
     const totalTareas = tareas.length;
     const completadasCount = tareas.filter((t) => t.estado === 'Completada').length;
@@ -341,6 +486,11 @@ export default function App() {
         day: 'numeric',
         month: 'long'
     });
+
+    function nombreTareaPorId(id) {
+        const encontrada = tareas.find((t) => String(t.id) === String(id));
+        return encontrada ? encontrada.titulo : `Tarea #${id}`;
+    }
 
     return (
         <div className="studia-shell">
@@ -365,6 +515,13 @@ export default function App() {
                     >
                         <span>Materias</span>
                         <span>{materias.length}</span>
+                    </button>
+                    <button
+                        type="button"
+                        className={`nav-btn ${seccionActiva === 'historial-notas' ? 'active' : ''}`}
+                        onClick={() => setSeccionActiva('historial-notas')}
+                    >
+                        <span>Historial / Notas</span>
                     </button>
                 </div>
 
@@ -408,7 +565,11 @@ export default function App() {
                 <header className="top-bar">
                     <div>
                         <h1>
-                            {seccionActiva === 'materias' ? 'Gestión de Materias' : 'Study Dashboard'}
+                            {seccionActiva === 'materias'
+                                ? 'Gestión de Materias'
+                                : seccionActiva === 'historial-notas'
+                                  ? 'Historial y Notas (MongoDB Atlas)'
+                                  : 'Study Dashboard'}
                         </h1>
                         <p style={{ textTransform: 'capitalize' }}>
                             {fechaHoy} · Supabase (SQL) + MongoDB Atlas (NoSQL)
@@ -428,7 +589,12 @@ export default function App() {
                         <button
                             type="button"
                             className="btn btn-primary"
-                            onClick={cargarDatosIniciales}
+                            onClick={() => {
+                                cargarDatosIniciales();
+                                if (seccionActiva === 'historial-notas') {
+                                    cargarVistaHistorialNotas();
+                                }
+                            }}
                         >
                             Actualizar todo
                         </button>
@@ -494,7 +660,12 @@ export default function App() {
                                         onChange={(e) =>
                                             setNuevaMateria({ ...nuevaMateria, color: e.target.value })
                                         }
-                                        style={{ width: '44px', height: '36px', border: 'none', background: 'transparent' }}
+                                        style={{
+                                            width: '44px',
+                                            height: '36px',
+                                            border: 'none',
+                                            background: 'transparent'
+                                        }}
                                     />
                                     <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
                                         {COLORES_SUGERIDOS.map((col) => (
@@ -706,6 +877,106 @@ export default function App() {
                             })}
                         </div>
                     </section>
+                ) : seccionActiva === 'historial-notas' ? (
+                    <div className="workspace-grid">
+                        <section className="card">
+                            <div className="progress-header">
+                                <h2>Notas guardadas ({notasFiltradasGlobales.length})</h2>
+                                <select
+                                    className="select-sm"
+                                    value={filtroTareaGlobal}
+                                    onChange={(e) => setFiltroTareaGlobal(e.target.value)}
+                                >
+                                    <option value="todas">Todas las tareas</option>
+                                    {tareas.map((t) => (
+                                        <option key={t.id} value={t.id}>
+                                            {t.titulo}
+                                        </option>
+                                    ))}
+                                </select>
+                            </div>
+
+                            {notasFiltradasGlobales.length === 0 ? (
+                                <p style={{ color: 'var(--text-secondary)' }}>
+                                    No hay notas en este filtro.
+                                </p>
+                            ) : (
+                                notasFiltradasGlobales.map((nota) => (
+                                    <div key={nota._id} className="note-item">
+                                        <div
+                                            style={{
+                                                display: 'flex',
+                                                justifyContent: 'space-between',
+                                                alignItems: 'center',
+                                                gap: '8px'
+                                            }}
+                                        >
+                                            <div>
+                                                <strong>{nota.titulo}</strong>
+                                                <div className="task-meta">
+                                                    Tarea: {nombreTareaPorId(nota.tarea_id)}
+                                                </div>
+                                            </div>
+                                            <button
+                                                type="button"
+                                                className="btn"
+                                                onClick={() => {
+                                                    setTareaSeleccionadaId(nota.tarea_id);
+                                                    cargarDetalle(nota.tarea_id);
+                                                    setSeccionActiva('dashboard');
+                                                }}
+                                            >
+                                                Ver tarea
+                                            </button>
+                                        </div>
+
+                                        {nota.contenido && (
+                                            <p style={{ margin: '8px 0', fontSize: '0.88rem' }}>
+                                                {nota.contenido}
+                                            </p>
+                                        )}
+
+                                        {Array.isArray(nota.etiquetas) &&
+                                            nota.etiquetas.length > 0 && (
+                                                <div>
+                                                    {nota.etiquetas.map((tag, i) => (
+                                                        <span key={i} className="tag-chip">
+                                                            {tag}
+                                                        </span>
+                                                    ))}
+                                                </div>
+                                            )}
+                                    </div>
+                                ))
+                            )}
+                        </section>
+
+                        <aside className="card">
+                            <h2 style={{ marginTop: 0 }}>
+                                Historial de cambios ({historialFiltradoGlobal.length})
+                            </h2>
+
+                            {historialFiltradoGlobal.length === 0 ? (
+                                <p style={{ color: 'var(--text-secondary)' }}>
+                                    Sin registros de historial en este filtro.
+                                </p>
+                            ) : (
+                                historialFiltradoGlobal.map((h) => (
+                                    <div key={h._id} className="history-item">
+                                        <div>
+                                            <strong>{h.campo}</strong>:{' '}
+                                            {String(h.valor_anterior ?? '—')} →{' '}
+                                            {String(h.valor_nuevo ?? '—')}
+                                        </div>
+                                        <div className="task-meta">
+                                            Tarea: {nombreTareaPorId(h.tarea_id)} ·{' '}
+                                            {new Date(h.fecha_cambio).toLocaleString()}
+                                        </div>
+                                    </div>
+                                ))
+                            )}
+                        </aside>
+                    </div>
                 ) : (
                     <div className="workspace-grid">
                         <section className="card">
@@ -830,63 +1101,215 @@ export default function App() {
                                     {tareasFiltradas.map((tarea) => {
                                         const colorMateria = tarea.materias?.color || '#4f46e5';
                                         const estaCompletada = tarea.estado === 'Completada';
+                                        const estaEditando = tareaEditandoId === tarea.id;
+
                                         return (
                                             <div
                                                 key={tarea.id}
                                                 className={`task-row ${
                                                     tareaSeleccionadaId === tarea.id ? 'selected' : ''
                                                 }`}
-                                                style={{ borderLeftColor: colorMateria }}
+                                                style={{
+                                                    borderLeftColor: colorMateria,
+                                                    flexDirection: estaEditando ? 'column' : 'row',
+                                                    alignItems: estaEditando ? 'stretch' : 'center'
+                                                }}
                                             >
-                                                <div
-                                                    className="task-main"
-                                                    onClick={() => handleSeleccionarTarea(tarea.id)}
-                                                >
-                                                    <div
-                                                        className={`task-title ${
-                                                            estaCompletada ? 'done' : ''
-                                                        }`}
-                                                    >
-                                                        {tarea.titulo}
-                                                    </div>
-                                                    <div className="task-meta">
-                                                        {tarea.materias?.nombre ||
-                                                            `Materia #${tarea.materia_id}`}{' '}
-                                                        · Prioridad: {tarea.prioridad}
-                                                    </div>
-                                                    {tarea.descripcion && (
-                                                        <div className="task-meta">
-                                                            {tarea.descripcion}
-                                                        </div>
-                                                    )}
-                                                </div>
-
-                                                <div className="task-controls">
-                                                    <select
-                                                        className="select-sm"
-                                                        value={tarea.estado}
-                                                        onChange={(e) =>
-                                                            handleCambiarEstado(
-                                                                tarea.id,
-                                                                e.target.value
-                                                            )
+                                                {estaEditando ? (
+                                                    <form
+                                                        onSubmit={(e) =>
+                                                            handleGuardarEdicionTarea(e, tarea.id)
                                                         }
+                                                        style={{
+                                                            display: 'flex',
+                                                            flexDirection: 'column',
+                                                            gap: '8px'
+                                                        }}
                                                     >
-                                                        {ESTADOS.map((est) => (
-                                                            <option key={est} value={est}>
-                                                                {est}
-                                                            </option>
-                                                        ))}
-                                                    </select>
+                                                        <div className="form-row-2">
+                                                            <select
+                                                                className="select-sm"
+                                                                value={tareaEditForm.materia_id}
+                                                                onChange={(e) =>
+                                                                    setTareaEditForm({
+                                                                        ...tareaEditForm,
+                                                                        materia_id: e.target.value
+                                                                    })
+                                                                }
+                                                            >
+                                                                {materias.map((mat) => (
+                                                                    <option
+                                                                        key={mat.id}
+                                                                        value={mat.id}
+                                                                    >
+                                                                        {mat.nombre}
+                                                                    </option>
+                                                                ))}
+                                                            </select>
 
-                                                    <button
-                                                        type="button"
-                                                        className="btn-danger-ghost"
-                                                        onClick={() => handleEliminarTarea(tarea.id)}
-                                                    >
-                                                        Eliminar
-                                                    </button>
-                                                </div>
+                                                            <input
+                                                                type="datetime-local"
+                                                                className="input-sm"
+                                                                value={tareaEditForm.fecha_entrega}
+                                                                onChange={(e) =>
+                                                                    setTareaEditForm({
+                                                                        ...tareaEditForm,
+                                                                        fecha_entrega: e.target.value
+                                                                    })
+                                                                }
+                                                            />
+                                                        </div>
+
+                                                        <input
+                                                            type="text"
+                                                            className="input-sm"
+                                                            value={tareaEditForm.titulo}
+                                                            onChange={(e) =>
+                                                                setTareaEditForm({
+                                                                    ...tareaEditForm,
+                                                                    titulo: e.target.value
+                                                                })
+                                                            }
+                                                            required
+                                                        />
+
+                                                        <textarea
+                                                            className="textarea-sm"
+                                                            rows={2}
+                                                            value={tareaEditForm.descripcion}
+                                                            onChange={(e) =>
+                                                                setTareaEditForm({
+                                                                    ...tareaEditForm,
+                                                                    descripcion: e.target.value
+                                                                })
+                                                            }
+                                                        />
+
+                                                        <div className="form-row-2">
+                                                            <select
+                                                                className="select-sm"
+                                                                value={tareaEditForm.prioridad}
+                                                                onChange={(e) =>
+                                                                    setTareaEditForm({
+                                                                        ...tareaEditForm,
+                                                                        prioridad: e.target.value
+                                                                    })
+                                                                }
+                                                            >
+                                                                {PRIORIDADES.map((prio) => (
+                                                                    <option key={prio} value={prio}>
+                                                                        Prioridad: {prio}
+                                                                    </option>
+                                                                ))}
+                                                            </select>
+
+                                                            <select
+                                                                className="select-sm"
+                                                                value={tareaEditForm.estado}
+                                                                onChange={(e) =>
+                                                                    setTareaEditForm({
+                                                                        ...tareaEditForm,
+                                                                        estado: e.target.value
+                                                                    })
+                                                                }
+                                                            >
+                                                                {ESTADOS.map((est) => (
+                                                                    <option key={est} value={est}>
+                                                                        {est}
+                                                                    </option>
+                                                                ))}
+                                                            </select>
+                                                        </div>
+
+                                                        <div
+                                                            style={{
+                                                                display: 'flex',
+                                                                gap: '8px',
+                                                                justifyContent: 'flex-end'
+                                                            }}
+                                                        >
+                                                            <button
+                                                                type="submit"
+                                                                className="btn btn-primary"
+                                                            >
+                                                                Guardar cambios
+                                                            </button>
+                                                            <button
+                                                                type="button"
+                                                                className="btn"
+                                                                onClick={() => setTareaEditandoId(null)}
+                                                            >
+                                                                Cancelar
+                                                            </button>
+                                                        </div>
+                                                    </form>
+                                                ) : (
+                                                    <>
+                                                        <div
+                                                            className="task-main"
+                                                            onClick={() =>
+                                                                handleSeleccionarTarea(tarea.id)
+                                                            }
+                                                        >
+                                                            <div
+                                                                className={`task-title ${
+                                                                    estaCompletada ? 'done' : ''
+                                                                }`}
+                                                            >
+                                                                {tarea.titulo}
+                                                            </div>
+                                                            <div className="task-meta">
+                                                                {tarea.materias?.nombre ||
+                                                                    `Materia #${tarea.materia_id}`}{' '}
+                                                                · Prioridad: {tarea.prioridad}
+                                                            </div>
+                                                            {tarea.descripcion && (
+                                                                <div className="task-meta">
+                                                                    {tarea.descripcion}
+                                                                </div>
+                                                            )}
+                                                        </div>
+
+                                                        <div className="task-controls">
+                                                            <select
+                                                                className="select-sm"
+                                                                value={tarea.estado}
+                                                                onChange={(e) =>
+                                                                    handleCambiarEstado(
+                                                                        tarea.id,
+                                                                        e.target.value
+                                                                    )
+                                                                }
+                                                            >
+                                                                {ESTADOS.map((est) => (
+                                                                    <option key={est} value={est}>
+                                                                        {est}
+                                                                    </option>
+                                                                ))}
+                                                            </select>
+
+                                                            <button
+                                                                type="button"
+                                                                className="btn"
+                                                                onClick={() =>
+                                                                    iniciarEdicionTarea(tarea)
+                                                                }
+                                                            >
+                                                                Editar
+                                                            </button>
+
+                                                            <button
+                                                                type="button"
+                                                                className="btn-danger-ghost"
+                                                                onClick={() =>
+                                                                    handleEliminarTarea(tarea.id)
+                                                                }
+                                                            >
+                                                                Eliminar
+                                                            </button>
+                                                        </div>
+                                                    </>
+                                                )}
                                             </div>
                                         );
                                     })}
@@ -1009,36 +1432,60 @@ export default function App() {
                                                         </div>
                                                     )}
 
-                                                {Array.isArray(nota.checklist) &&
-                                                    nota.checklist.length > 0 && (
-                                                        <div style={{ marginTop: '8px' }}>
-                                                            {nota.checklist.map((item, idx) => (
-                                                                <label
-                                                                    key={idx}
-                                                                    style={{
-                                                                        display: 'flex',
-                                                                        alignItems: 'center',
-                                                                        gap: '6px',
-                                                                        fontSize: '0.84rem',
-                                                                        marginBottom: '4px',
-                                                                        cursor: 'pointer'
-                                                                    }}
-                                                                >
-                                                                    <input
-                                                                        type="checkbox"
-                                                                        checked={Boolean(item.completado)}
-                                                                        onChange={() =>
-                                                                            handleToggleChecklist(
-                                                                                nota,
-                                                                                idx
-                                                                            )
-                                                                        }
-                                                                    />
-                                                                    {item.texto}
-                                                                </label>
-                                                            ))}
-                                                        </div>
-                                                    )}
+                                                <div style={{ marginTop: '8px' }}>
+                                                    {(nota.checklist || []).map((item, idx) => (
+                                                        <label
+                                                            key={idx}
+                                                            style={{
+                                                                display: 'flex',
+                                                                alignItems: 'center',
+                                                                gap: '6px',
+                                                                fontSize: '0.84rem',
+                                                                marginBottom: '4px',
+                                                                cursor: 'pointer'
+                                                            }}
+                                                        >
+                                                            <input
+                                                                type="checkbox"
+                                                                checked={Boolean(item.completado)}
+                                                                onChange={() =>
+                                                                    handleToggleChecklist(
+                                                                        nota,
+                                                                        idx
+                                                                    )
+                                                                }
+                                                            />
+                                                            {item.texto}
+                                                        </label>
+                                                    ))}
+
+                                                    <form
+                                                        onSubmit={(e) =>
+                                                            handleAgregarPasoChecklist(e, nota)
+                                                        }
+                                                        style={{
+                                                            display: 'flex',
+                                                            gap: '6px',
+                                                            marginTop: '6px'
+                                                        }}
+                                                    >
+                                                        <input
+                                                            type="text"
+                                                            className="input-sm"
+                                                            placeholder="Nuevo paso de checklist..."
+                                                            value={nuevoPasoChecklist[nota._id] || ''}
+                                                            onChange={(e) =>
+                                                                setNuevoPasoChecklist((prev) => ({
+                                                                    ...prev,
+                                                                    [nota._id]: e.target.value
+                                                                }))
+                                                            }
+                                                        />
+                                                        <button type="submit" className="btn">
+                                                            +
+                                                        </button>
+                                                    </form>
+                                                </div>
                                             </div>
                                         ))}
                                     </div>
