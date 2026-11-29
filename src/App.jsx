@@ -19,10 +19,12 @@ export default function App() {
     const [materias, setMaterias] = useState([]);
     const [tareas, setTareas] = useState([]);
     const [materiaFiltro, setMateriaFiltro] = useState('todas');
+    const [seccionActiva, setSeccionActiva] = useState('dashboard');
 
     const [tareaSeleccionadaId, setTareaSeleccionadaId] = useState(null);
     const [detalle, setDetalle] = useState(null);
 
+    const [mostrarFormTarea, setMostrarFormTarea] = useState(true);
     const [nuevaTarea, setNuevaTarea] = useState({
         materia_id: '',
         titulo: '',
@@ -50,15 +52,20 @@ export default function App() {
             setMaterias(mats);
             setTareas(tars);
 
-            if (mats.length > 0 && !nuevaTarea.materia_id) {
-                setNuevaTarea((prev) => ({ ...prev, materia_id: String(mats[0].id) }));
+            if (mats.length > 0) {
+                setNuevaTarea((prev) => ({
+                    ...prev,
+                    materia_id: prev.materia_id || String(mats[0].id)
+                }));
             }
 
             if (tars.length > 0) {
-                const idActual = tareaSeleccionadaId ?? tars[0].id;
-                setTareaSeleccionadaId(idActual);
-                await cargarDetalle(idActual);
+                const existePrevia = tars.some((t) => t.id === tareaSeleccionadaId);
+                const idObjetivo = existePrevia ? tareaSeleccionadaId : tars[0].id;
+                setTareaSeleccionadaId(idObjetivo);
+                await cargarDetalle(idObjetivo);
             } else {
+                setTareaSeleccionadaId(null);
                 setDetalle(null);
             }
         } catch (err) {
@@ -217,305 +224,511 @@ export default function App() {
             ? tareas
             : tareas.filter((t) => String(t.materia_id) === String(materiaFiltro));
 
+    const totalTareas = tareas.length;
+    const completadasCount = tareas.filter((t) => t.estado === 'Completada').length;
+    const enProgresoCount = tareas.filter((t) => t.estado === 'En progreso').length;
+    const porcentajeProgreso =
+        totalTareas > 0 ? Math.round((completadasCount / totalTareas) * 100) : 0;
+
+    const fechaHoy = new Date().toLocaleDateString('es-MX', {
+        weekday: 'long',
+        day: 'numeric',
+        month: 'long'
+    });
+
     return (
-        <main className="studia-app">
-            <header className="studia-header">
-                <div>
-                    <h1>Studia</h1>
-                    <p>Gestor académico híbrido: Supabase (SQL) + MongoDB Atlas (NoSQL)</p>
+        <div className="studia-shell">
+            <aside className="sidebar">
+                <div className="brand">
+                    <span>Studia</span>
                 </div>
-                <button type="button" onClick={cargarDatosIniciales}>
-                    Actualizar todo
-                </button>
-            </header>
 
-            {errorMsg && <div className="alerta error">{errorMsg}</div>}
-            {avisoMsg && <div className="alerta exito">{avisoMsg}</div>}
+                <div className="nav-group">
+                    <div className="nav-label">Menú</div>
+                    <button
+                        type="button"
+                        className={`nav-btn ${seccionActiva === 'dashboard' ? 'active' : ''}`}
+                        onClick={() => setSeccionActiva('dashboard')}
+                    >
+                        <span>Dashboard</span>
+                    </button>
+                    <button
+                        type="button"
+                        className={`nav-btn ${seccionActiva === 'materias' ? 'active' : ''}`}
+                        onClick={() => setSeccionActiva('materias')}
+                    >
+                        <span>Materias</span>
+                        <span>{materias.length}</span>
+                    </button>
+                </div>
 
-            {cargando ? (
-                <p>Cargando datos de Studia...</p>
-            ) : (
-                <div className="studia-grid">
-                    {/* Columna 1: Materias y creación de tarea */}
-                    <section className="panel">
-                        <h2>Materias</h2>
-                        <ul className="lista-materias">
-                            <li>
-                                <button
-                                    type="button"
-                                    className={materiaFiltro === 'todas' ? 'activo' : ''}
-                                    onClick={() => setMateriaFiltro('todas')}
-                                >
-                                    Todas ({tareas.length})
-                                </button>
-                            </li>
-                            {materias.map((mat) => (
-                                <li key={mat.id}>
-                                    <button
-                                        type="button"
-                                        className={String(materiaFiltro) === String(mat.id) ? 'activo' : ''}
-                                        onClick={() => setMateriaFiltro(String(mat.id))}
-                                    >
-                                        <span
-                                            className="punto-color"
-                                            style={{ backgroundColor: mat.color || '#3B82F6' }}
-                                        />
-                                        {mat.nombre}
-                                    </button>
-                                </li>
-                            ))}
-                        </ul>
+                <div className="nav-group">
+                    <div className="nav-label">Filtrar por materia</div>
+                    <button
+                        type="button"
+                        className={`nav-btn ${materiaFiltro === 'todas' ? 'active' : ''}`}
+                        onClick={() => setMateriaFiltro('todas')}
+                    >
+                        <span>Todas las materias</span>
+                        <span>{tareas.length}</span>
+                    </button>
 
-                        <h3>Nueva tarea</h3>
-                        <form onSubmit={handleCrearTarea} className="form-stack">
-                            <select
-                                value={nuevaTarea.materia_id}
-                                onChange={(e) =>
-                                    setNuevaTarea({ ...nuevaTarea, materia_id: e.target.value })
-                                }
-                                required
-                            >
-                                {materias.map((mat) => (
-                                    <option key={mat.id} value={mat.id}>
-                                        {mat.nombre}
-                                    </option>
-                                ))}
-                            </select>
+                    {materias.map((mat) => (
+                        <button
+                            key={mat.id}
+                            type="button"
+                            className={`nav-btn ${String(materiaFiltro) === String(mat.id) ? 'active' : ''}`}
+                            onClick={() => setMateriaFiltro(String(mat.id))}
+                        >
+                            <span style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                                <span
+                                    className="dot"
+                                    style={{ backgroundColor: mat.color || '#4f46e5' }}
+                                />
+                                {mat.nombre}
+                            </span>
+                        </button>
+                    ))}
+                </div>
+            </aside>
 
-                            <input
-                                type="text"
-                                placeholder="Título de la tarea"
-                                value={nuevaTarea.titulo}
-                                onChange={(e) =>
-                                    setNuevaTarea({ ...nuevaTarea, titulo: e.target.value })
-                                }
-                                required
-                            />
+            <main className="main-content">
+                <header className="top-bar">
+                    <div>
+                        <h1>Study Dashboard</h1>
+                        <p style={{ textTransform: 'capitalize' }}>
+                            {fechaHoy} · Supabase (SQL) + MongoDB Atlas (NoSQL)
+                        </p>
+                    </div>
 
-                            <textarea
-                                placeholder="Descripción (opcional)"
-                                rows={2}
-                                value={nuevaTarea.descripcion}
-                                onChange={(e) =>
-                                    setNuevaTarea({ ...nuevaTarea, descripcion: e.target.value })
-                                }
-                            />
+                    <div className="top-actions">
+                        <button
+                            type="button"
+                            className="btn"
+                            onClick={() => setMostrarFormTarea((prev) => !prev)}
+                        >
+                            {mostrarFormTarea ? 'Ocultar formulario' : '+ Nueva tarea'}
+                        </button>
+                        <button
+                            type="button"
+                            className="btn btn-primary"
+                            onClick={cargarDatosIniciales}
+                        >
+                            Actualizar todo
+                        </button>
+                    </div>
+                </header>
 
-                            <input
-                                type="datetime-local"
-                                value={nuevaTarea.fecha_entrega}
-                                onChange={(e) =>
-                                    setNuevaTarea({ ...nuevaTarea, fecha_entrega: e.target.value })
-                                }
-                            />
+                {errorMsg && <div className="alert alert-error">{errorMsg}</div>}
+                {avisoMsg && <div className="alert alert-success">{avisoMsg}</div>}
 
-                            <div className="fila-doble">
-                                <select
-                                    value={nuevaTarea.prioridad}
-                                    onChange={(e) =>
-                                        setNuevaTarea({ ...nuevaTarea, prioridad: e.target.value })
-                                    }
-                                >
-                                    {PRIORIDADES.map((prio) => (
-                                        <option key={prio} value={prio}>
-                                            {prio}
-                                        </option>
-                                    ))}
-                                </select>
+                <section className="kpi-grid">
+                    <div className="kpi-card kpi-indigo">
+                        <span className="kpi-title">Progreso general</span>
+                        <strong className="kpi-value">{porcentajeProgreso}%</strong>
+                        <small className="kpi-sub">
+                            {completadasCount} de {totalTareas} tareas completadas
+                        </small>
+                    </div>
 
-                                <select
-                                    value={nuevaTarea.estado}
-                                    onChange={(e) =>
-                                        setNuevaTarea({ ...nuevaTarea, estado: e.target.value })
-                                    }
-                                >
-                                    {ESTADOS.map((est) => (
-                                        <option key={est} value={est}>
-                                            {est}
-                                        </option>
-                                    ))}
-                                </select>
+                    <div className="kpi-card kpi-emerald">
+                        <span className="kpi-title">Completadas</span>
+                        <strong className="kpi-value">{completadasCount}</strong>
+                        <small className="kpi-sub">Registradas en Supabase</small>
+                    </div>
+
+                    <div className="kpi-card kpi-purple">
+                        <span className="kpi-title">En progreso</span>
+                        <strong className="kpi-value">{enProgresoCount}</strong>
+                        <small className="kpi-sub">Activas en tu plan</small>
+                    </div>
+
+                    <div className="kpi-card kpi-amber">
+                        <span className="kpi-title">Materias</span>
+                        <strong className="kpi-value">{materias.length}</strong>
+                        <small className="kpi-sub">Áreas académicas</small>
+                    </div>
+                </section>
+
+                {cargando ? (
+                    <div className="card">
+                        <p>Cargando datos de Studia...</p>
+                    </div>
+                ) : (
+                    <div className="workspace-grid">
+                        <section className="card">
+                            <div className="progress-header">
+                                <h2>Tareas ({tareasFiltradas.length})</h2>
+                                <span className="progress-pct">{porcentajeProgreso}%</span>
                             </div>
 
-                            <button type="submit">Guardar tarea</button>
-                        </form>
-                    </section>
+                            <div className="progress-track">
+                                <div
+                                    className="progress-fill"
+                                    style={{ width: `${porcentajeProgreso}%` }}
+                                />
+                            </div>
 
-                    {/* Columna 2: Lista de tareas */}
-                    <section className="panel">
-                        <h2>Tareas ({tareasFiltradas.length})</h2>
-                        {tareasFiltradas.length === 0 ? (
-                            <p>No hay tareas en este filtro.</p>
-                        ) : (
-                            <ul className="lista-tareas">
-                                {tareasFiltradas.map((tarea) => (
-                                    <li
-                                        key={tarea.id}
-                                        className={
-                                            tareaSeleccionadaId === tarea.id
-                                                ? 'tarjeta-tarea seleccionada'
-                                                : 'tarjeta-tarea'
-                                        }
-                                    >
-                                        <div
-                                            className="tarea-cuerpo"
-                                            onClick={() => handleSeleccionarTarea(tarea.id)}
-                                        >
-                                            <strong>{tarea.titulo}</strong>
-                                            <small>
-                                                {tarea.materias?.nombre || `Materia #${tarea.materia_id}`} ·
-                                                Prioridad: {tarea.prioridad}
-                                            </small>
-                                            {tarea.descripcion && <p>{tarea.descripcion}</p>}
-                                        </div>
-
-                                        <div className="tarea-acciones">
-                                            <select
-                                                value={tarea.estado}
-                                                onChange={(e) =>
-                                                    handleCambiarEstado(tarea.id, e.target.value)
-                                                }
-                                            >
-                                                {ESTADOS.map((est) => (
-                                                    <option key={est} value={est}>
-                                                        {est}
-                                                    </option>
-                                                ))}
-                                            </select>
-
-                                            <button
-                                                type="button"
-                                                onClick={() => handleEliminarTarea(tarea.id)}
-                                            >
-                                                Eliminar
-                                            </button>
-                                        </div>
-                                    </li>
-                                ))}
-                            </ul>
-                        )}
-                    </section>
-
-                    {/* Columna 3: Detalle integrado (Supabase + Notas + Historial en MongoDB) */}
-                    <section className="panel">
-                        <h2>Detalle de tarea</h2>
-                        {!detalle ? (
-                            <p>Selecciona una tarea para ver sus notas e historial.</p>
-                        ) : (
-                            <div>
-                                <div className="bloque-detalle">
-                                    <h3>{detalle.tarea.titulo}</h3>
-                                    <p>
-                                        <strong>Materia:</strong> {detalle.tarea.materias?.nombre || '—'} ·{' '}
-                                        <strong>Estado:</strong> {detalle.tarea.estado} ·{' '}
-                                        <strong>Prioridad:</strong> {detalle.tarea.prioridad}
-                                    </p>
-                                    {detalle.tarea.descripcion && <p>{detalle.tarea.descripcion}</p>}
-                                </div>
-
-                                <div className="bloque-detalle">
-                                    <h3>Notas ({detalle.notas.length})</h3>
-                                    <form onSubmit={handleCrearNota} className="form-stack">
-                                        <input
-                                            type="text"
-                                            placeholder="Título de la nota"
-                                            value={nuevaNota.titulo}
+                            {mostrarFormTarea && (
+                                <form onSubmit={handleCrearTarea} className="form-box">
+                                    <div className="form-row-2">
+                                        <select
+                                            className="select-sm"
+                                            value={nuevaTarea.materia_id}
                                             onChange={(e) =>
-                                                setNuevaNota({ ...nuevaNota, titulo: e.target.value })
+                                                setNuevaTarea({
+                                                    ...nuevaTarea,
+                                                    materia_id: e.target.value
+                                                })
                                             }
                                             required
-                                        />
-                                        <textarea
-                                            placeholder="Contenido o apuntes..."
-                                            rows={2}
-                                            value={nuevaNota.contenido}
-                                            onChange={(e) =>
-                                                setNuevaNota({ ...nuevaNota, contenido: e.target.value })
-                                            }
-                                        />
+                                        >
+                                            {materias.map((mat) => (
+                                                <option key={mat.id} value={mat.id}>
+                                                    {mat.nombre}
+                                                </option>
+                                            ))}
+                                        </select>
+
                                         <input
-                                            type="text"
-                                            placeholder="Etiquetas separadas por coma (ej. SQL, Examen)"
-                                            value={nuevaNota.etiquetasTexto}
+                                            type="datetime-local"
+                                            className="input-sm"
+                                            value={nuevaTarea.fecha_entrega}
                                             onChange={(e) =>
-                                                setNuevaNota({
-                                                    ...nuevaNota,
-                                                    etiquetasTexto: e.target.value
+                                                setNuevaTarea({
+                                                    ...nuevaTarea,
+                                                    fecha_entrega: e.target.value
                                                 })
                                             }
                                         />
-                                        <button type="submit">Agregar nota</button>
-                                    </form>
+                                    </div>
 
-                                    <ul className="lista-notas">
+                                    <input
+                                        type="text"
+                                        className="input-sm"
+                                        placeholder="Título de la tarea"
+                                        value={nuevaTarea.titulo}
+                                        onChange={(e) =>
+                                            setNuevaTarea({ ...nuevaTarea, titulo: e.target.value })
+                                        }
+                                        required
+                                    />
+
+                                    <textarea
+                                        className="textarea-sm"
+                                        placeholder="Descripción (opcional)"
+                                        rows={2}
+                                        value={nuevaTarea.descripcion}
+                                        onChange={(e) =>
+                                            setNuevaTarea({
+                                                ...nuevaTarea,
+                                                descripcion: e.target.value
+                                            })
+                                        }
+                                    />
+
+                                    <div className="form-row-2">
+                                        <select
+                                            className="select-sm"
+                                            value={nuevaTarea.prioridad}
+                                            onChange={(e) =>
+                                                setNuevaTarea({
+                                                    ...nuevaTarea,
+                                                    prioridad: e.target.value
+                                                })
+                                            }
+                                        >
+                                            {PRIORIDADES.map((prio) => (
+                                                <option key={prio} value={prio}>
+                                                    Prioridad: {prio}
+                                                </option>
+                                            ))}
+                                        </select>
+
+                                        <select
+                                            className="select-sm"
+                                            value={nuevaTarea.estado}
+                                            onChange={(e) =>
+                                                setNuevaTarea({
+                                                    ...nuevaTarea,
+                                                    estado: e.target.value
+                                                })
+                                            }
+                                        >
+                                            {ESTADOS.map((est) => (
+                                                <option key={est} value={est}>
+                                                    {est}
+                                                </option>
+                                            ))}
+                                        </select>
+                                    </div>
+
+                                    <button type="submit" className="btn btn-primary">
+                                        Guardar tarea
+                                    </button>
+                                </form>
+                            )}
+
+                            {tareasFiltradas.length === 0 ? (
+                                <p style={{ color: 'var(--text-secondary)' }}>
+                                    No hay tareas en este filtro.
+                                </p>
+                            ) : (
+                                <div className="task-list">
+                                    {tareasFiltradas.map((tarea) => {
+                                        const colorMateria = tarea.materias?.color || '#4f46e5';
+                                        const estaCompletada = tarea.estado === 'Completada';
+                                        return (
+                                            <div
+                                                key={tarea.id}
+                                                className={`task-row ${
+                                                    tareaSeleccionadaId === tarea.id ? 'selected' : ''
+                                                }`}
+                                                style={{ borderLeftColor: colorMateria }}
+                                            >
+                                                <div
+                                                    className="task-main"
+                                                    onClick={() => handleSeleccionarTarea(tarea.id)}
+                                                >
+                                                    <div
+                                                        className={`task-title ${
+                                                            estaCompletada ? 'done' : ''
+                                                        }`}
+                                                    >
+                                                        {tarea.titulo}
+                                                    </div>
+                                                    <div className="task-meta">
+                                                        {tarea.materias?.nombre ||
+                                                            `Materia #${tarea.materia_id}`}{' '}
+                                                        · Prioridad: {tarea.prioridad}
+                                                    </div>
+                                                    {tarea.descripcion && (
+                                                        <div className="task-meta">
+                                                            {tarea.descripcion}
+                                                        </div>
+                                                    )}
+                                                </div>
+
+                                                <div className="task-controls">
+                                                    <select
+                                                        className="select-sm"
+                                                        value={tarea.estado}
+                                                        onChange={(e) =>
+                                                            handleCambiarEstado(
+                                                                tarea.id,
+                                                                e.target.value
+                                                            )
+                                                        }
+                                                    >
+                                                        {ESTADOS.map((est) => (
+                                                            <option key={est} value={est}>
+                                                                {est}
+                                                            </option>
+                                                        ))}
+                                                    </select>
+
+                                                    <button
+                                                        type="button"
+                                                        className="btn-danger-ghost"
+                                                        onClick={() => handleEliminarTarea(tarea.id)}
+                                                    >
+                                                        Eliminar
+                                                    </button>
+                                                </div>
+                                            </div>
+                                        );
+                                    })}
+                                </div>
+                            )}
+                        </section>
+
+                        <aside className="card">
+                            <h2 style={{ marginTop: 0 }}>Detalle de tarea</h2>
+
+                            {!detalle ? (
+                                <p style={{ color: 'var(--text-secondary)' }}>
+                                    Selecciona una tarea para ver sus notas e historial.
+                                </p>
+                            ) : (
+                                <div>
+                                    <div style={{ marginBottom: '18px' }}>
+                                        <h3 style={{ margin: '0 0 6px' }}>{detalle.tarea.titulo}</h3>
+                                        <p
+                                            style={{
+                                                margin: 0,
+                                                fontSize: '0.86rem',
+                                                color: 'var(--text-secondary)'
+                                            }}
+                                        >
+                                            <strong>Materia:</strong>{' '}
+                                            {detalle.tarea.materias?.nombre || '—'} ·{' '}
+                                            <strong>Estado:</strong> {detalle.tarea.estado} ·{' '}
+                                            <strong>Prioridad:</strong> {detalle.tarea.prioridad}
+                                        </p>
+                                        {detalle.tarea.descripcion && (
+                                            <p style={{ margin: '8px 0 0', fontSize: '0.9rem' }}>
+                                                {detalle.tarea.descripcion}
+                                            </p>
+                                        )}
+                                    </div>
+
+                                    <div style={{ marginBottom: '20px' }}>
+                                        <h3 style={{ margin: '0 0 10px' }}>
+                                            Notas ({detalle.notas.length})
+                                        </h3>
+
+                                        <form onSubmit={handleCrearNota} className="form-box">
+                                            <input
+                                                type="text"
+                                                className="input-sm"
+                                                placeholder="Título de la nota"
+                                                value={nuevaNota.titulo}
+                                                onChange={(e) =>
+                                                    setNuevaNota({
+                                                        ...nuevaNota,
+                                                        titulo: e.target.value
+                                                    })
+                                                }
+                                                required
+                                            />
+                                            <textarea
+                                                className="textarea-sm"
+                                                placeholder="Contenido o apuntes..."
+                                                rows={2}
+                                                value={nuevaNota.contenido}
+                                                onChange={(e) =>
+                                                    setNuevaNota({
+                                                        ...nuevaNota,
+                                                        contenido: e.target.value
+                                                    })
+                                                }
+                                            />
+                                            <input
+                                                type="text"
+                                                className="input-sm"
+                                                placeholder="Etiquetas (ej. SQL, Examen)"
+                                                value={nuevaNota.etiquetasTexto}
+                                                onChange={(e) =>
+                                                    setNuevaNota({
+                                                        ...nuevaNota,
+                                                        etiquetasTexto: e.target.value
+                                                    })
+                                                }
+                                            />
+                                            <button type="submit" className="btn btn-primary">
+                                                Agregar nota
+                                            </button>
+                                        </form>
+
                                         {detalle.notas.map((nota) => (
-                                            <li key={nota._id} className="tarjeta-nota">
-                                                <div className="nota-top">
+                                            <div key={nota._id} className="note-item">
+                                                <div
+                                                    style={{
+                                                        display: 'flex',
+                                                        justifyContent: 'space-between',
+                                                        alignItems: 'center',
+                                                        gap: '8px'
+                                                    }}
+                                                >
                                                     <strong>{nota.titulo}</strong>
                                                     <button
                                                         type="button"
+                                                        className="btn-danger-ghost"
                                                         onClick={() => handleEliminarNota(nota._id)}
                                                     >
                                                         Borrar
                                                     </button>
                                                 </div>
-                                                {nota.contenido && <p>{nota.contenido}</p>}
-                                                {Array.isArray(nota.etiquetas) && nota.etiquetas.length > 0 && (
-                                                    <div className="etiquetas">
-                                                        {nota.etiquetas.map((tag, i) => (
-                                                            <span key={i} className="tag">
-                                                                {tag}
-                                                            </span>
-                                                        ))}
-                                                    </div>
+
+                                                {nota.contenido && (
+                                                    <p style={{ margin: '6px 0', fontSize: '0.88rem' }}>
+                                                        {nota.contenido}
+                                                    </p>
                                                 )}
-                                                {Array.isArray(nota.checklist) && nota.checklist.length > 0 && (
-                                                    <ul className="checklist">
-                                                        {nota.checklist.map((item, idx) => (
-                                                            <li key={idx}>
-                                                                <label>
+
+                                                {Array.isArray(nota.etiquetas) &&
+                                                    nota.etiquetas.length > 0 && (
+                                                        <div>
+                                                            {nota.etiquetas.map((tag, i) => (
+                                                                <span key={i} className="tag-chip">
+                                                                    {tag}
+                                                                </span>
+                                                            ))}
+                                                        </div>
+                                                    )}
+
+                                                {Array.isArray(nota.checklist) &&
+                                                    nota.checklist.length > 0 && (
+                                                        <div style={{ marginTop: '8px' }}>
+                                                            {nota.checklist.map((item, idx) => (
+                                                                <label
+                                                                    key={idx}
+                                                                    style={{
+                                                                        display: 'flex',
+                                                                        alignItems: 'center',
+                                                                        gap: '6px',
+                                                                        fontSize: '0.84rem',
+                                                                        marginBottom: '4px',
+                                                                        cursor: 'pointer'
+                                                                    }}
+                                                                >
                                                                     <input
                                                                         type="checkbox"
                                                                         checked={Boolean(item.completado)}
                                                                         onChange={() =>
-                                                                            handleToggleChecklist(nota, idx)
+                                                                            handleToggleChecklist(
+                                                                                nota,
+                                                                                idx
+                                                                            )
                                                                         }
                                                                     />
                                                                     {item.texto}
                                                                 </label>
-                                                            </li>
-                                                        ))}
-                                                    </ul>
-                                                )}
-                                            </li>
+                                                            ))}
+                                                        </div>
+                                                    )}
+                                            </div>
                                         ))}
-                                    </ul>
-                                </div>
+                                    </div>
 
-                                <div className="bloque-detalle">
-                                    <h3>Historial de cambios ({detalle.historial.length})</h3>
-                                    {detalle.historial.length === 0 ? (
-                                        <p>Sin cambios registrados aún.</p>
-                                    ) : (
-                                        <ul className="lista-historial">
-                                            {detalle.historial.map((h) => (
-                                                <li key={h._id}>
-                                                    <strong>{h.campo}</strong>: {String(h.valor_anterior ?? '—')}{' '}
-                                                    → {String(h.valor_nuevo ?? '—')}
-                                                    <small>
-                                                        {' '}
-                                                        ({new Date(h.fecha_cambio).toLocaleString()})
-                                                    </small>
-                                                </li>
-                                            ))}
-                                        </ul>
-                                    )}
+                                    <div>
+                                        <h3 style={{ margin: '0 0 10px' }}>
+                                            Historial de cambios ({detalle.historial.length})
+                                        </h3>
+                                        {detalle.historial.length === 0 ? (
+                                            <p
+                                                style={{
+                                                    color: 'var(--text-secondary)',
+                                                    fontSize: '0.86rem'
+                                                }}
+                                            >
+                                                Sin cambios registrados aún.
+                                            </p>
+                                        ) : (
+                                            detalle.historial.map((h) => (
+                                                <div key={h._id} className="history-item">
+                                                    <strong>{h.campo}</strong>:{' '}
+                                                    {String(h.valor_anterior ?? '—')} →{' '}
+                                                    {String(h.valor_nuevo ?? '—')}
+                                                    <div
+                                                        style={{
+                                                            color: 'var(--text-secondary)',
+                                                            fontSize: '0.76rem',
+                                                            marginTop: '2px'
+                                                        }}
+                                                    >
+                                                        {new Date(h.fecha_cambio).toLocaleString()}
+                                                    </div>
+                                                </div>
+                                            ))
+                                        )}
+                                    </div>
                                 </div>
-                            </div>
-                        )}
-                    </section>
-                </div>
-            )}
-        </main>
+                            )}
+                        </aside>
+                    </div>
+                )}
+            </main>
+        </div>
     );
 }
