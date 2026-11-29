@@ -1,6 +1,9 @@
 import { useEffect, useState } from 'react';
 import {
     getMaterias,
+    createMateria,
+    updateMateria,
+    deleteMateria,
     getTareas,
     createTarea,
     updateTarea,
@@ -14,6 +17,7 @@ import './App.css';
 
 const ESTADOS = ['Pendiente', 'En progreso', 'Completada'];
 const PRIORIDADES = ['Baja', 'Media', 'Alta'];
+const COLORES_SUGERIDOS = ['#4F46E5', '#10B981', '#F59E0B', '#EC4899', '#06B6D4', '#8B5CF6'];
 
 export default function App() {
     const [materias, setMaterias] = useState([]);
@@ -32,6 +36,18 @@ export default function App() {
         fecha_entrega: '',
         prioridad: 'Media',
         estado: 'Pendiente'
+    });
+
+    const [nuevaMateria, setNuevaMateria] = useState({
+        nombre: '',
+        descripcion: '',
+        color: '#4F46E5'
+    });
+    const [materiaEditandoId, setMateriaEditandoId] = useState(null);
+    const [materiaEditForm, setMateriaEditForm] = useState({
+        nombre: '',
+        descripcion: '',
+        color: '#4F46E5'
     });
 
     const [nuevaNota, setNuevaNota] = useState({
@@ -55,8 +71,12 @@ export default function App() {
             if (mats.length > 0) {
                 setNuevaTarea((prev) => ({
                     ...prev,
-                    materia_id: prev.materia_id || String(mats[0].id)
+                    materia_id: mats.some((m) => String(m.id) === String(prev.materia_id))
+                        ? prev.materia_id
+                        : String(mats[0].id)
                 }));
+            } else {
+                setNuevaTarea((prev) => ({ ...prev, materia_id: '' }));
             }
 
             if (tars.length > 0) {
@@ -92,6 +112,91 @@ export default function App() {
         cargarDatosIniciales();
     }, []);
 
+    // --- Acciones de Materias ---
+    async function handleCrearMateria(e) {
+        e.preventDefault();
+        setErrorMsg('');
+        setAvisoMsg('');
+        try {
+            const creada = await createMateria({
+                nombre: nuevaMateria.nombre.trim(),
+                descripcion: nuevaMateria.descripcion.trim() || null,
+                color: nuevaMateria.color
+            });
+            setNuevaMateria({ nombre: '', descripcion: '', color: '#4F46E5' });
+            const mats = await getMaterias();
+            setMaterias(mats);
+            setNuevaTarea((prev) => ({ ...prev, materia_id: String(creada.id) }));
+            setAvisoMsg(`Materia "${creada.nombre}" creada en Supabase.`);
+        } catch (err) {
+            setErrorMsg(err.message);
+        }
+    }
+
+    function iniciarEdicionMateria(mat) {
+        setMateriaEditandoId(mat.id);
+        setMateriaEditForm({
+            nombre: mat.nombre || '',
+            descripcion: mat.descripcion || '',
+            color: mat.color || '#4F46E5'
+        });
+    }
+
+    async function handleGuardarEdicionMateria(e, idMateria) {
+        e.preventDefault();
+        setErrorMsg('');
+        setAvisoMsg('');
+        try {
+            await updateMateria(idMateria, {
+                nombre: materiaEditForm.nombre.trim(),
+                descripcion: materiaEditForm.descripcion.trim() || null,
+                color: materiaEditForm.color
+            });
+            setMateriaEditandoId(null);
+            const [mats, tars] = await Promise.all([getMaterias(), getTareas()]);
+            setMaterias(mats);
+            setTareas(tars);
+            if (tareaSeleccionadaId) {
+                await cargarDetalle(tareaSeleccionadaId);
+            }
+            setAvisoMsg('Materia actualizada correctamente.');
+        } catch (err) {
+            setErrorMsg(err.message);
+        }
+    }
+
+    async function handleEliminarMateria(idMateria) {
+        setErrorMsg('');
+        setAvisoMsg('');
+        try {
+            await deleteMateria(idMateria);
+            if (String(materiaFiltro) === String(idMateria)) {
+                setMateriaFiltro('todas');
+            }
+            const [mats, tars] = await Promise.all([getMaterias(), getTareas()]);
+            setMaterias(mats);
+            setTareas(tars);
+
+            if (mats.length > 0) {
+                setNuevaTarea((prev) => ({ ...prev, materia_id: String(mats[0].id) }));
+            }
+
+            if (tars.length > 0) {
+                const sigueExistiendo = tars.some((t) => t.id === tareaSeleccionadaId);
+                const siguienteId = sigueExistiendo ? tareaSeleccionadaId : tars[0].id;
+                setTareaSeleccionadaId(siguienteId);
+                await cargarDetalle(siguienteId);
+            } else {
+                setTareaSeleccionadaId(null);
+                setDetalle(null);
+            }
+            setAvisoMsg('Materia eliminada y tareas asociadas actualizadas.');
+        } catch (err) {
+            setErrorMsg(err.message);
+        }
+    }
+
+    // --- Acciones de Tareas ---
     async function handleSeleccionarTarea(idTarea) {
         setTareaSeleccionadaId(idTarea);
         setErrorMsg('');
@@ -168,6 +273,7 @@ export default function App() {
         }
     }
 
+    // --- Acciones de Notas ---
     async function handleCrearNota(e) {
         e.preventDefault();
         if (!tareaSeleccionadaId) return;
@@ -267,7 +373,10 @@ export default function App() {
                     <button
                         type="button"
                         className={`nav-btn ${materiaFiltro === 'todas' ? 'active' : ''}`}
-                        onClick={() => setMateriaFiltro('todas')}
+                        onClick={() => {
+                            setMateriaFiltro('todas');
+                            setSeccionActiva('dashboard');
+                        }}
                     >
                         <span>Todas las materias</span>
                         <span>{tareas.length}</span>
@@ -278,7 +387,10 @@ export default function App() {
                             key={mat.id}
                             type="button"
                             className={`nav-btn ${String(materiaFiltro) === String(mat.id) ? 'active' : ''}`}
-                            onClick={() => setMateriaFiltro(String(mat.id))}
+                            onClick={() => {
+                                setMateriaFiltro(String(mat.id));
+                                setSeccionActiva('dashboard');
+                            }}
                         >
                             <span style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                                 <span
@@ -295,20 +407,24 @@ export default function App() {
             <main className="main-content">
                 <header className="top-bar">
                     <div>
-                        <h1>Study Dashboard</h1>
+                        <h1>
+                            {seccionActiva === 'materias' ? 'Gestión de Materias' : 'Study Dashboard'}
+                        </h1>
                         <p style={{ textTransform: 'capitalize' }}>
                             {fechaHoy} · Supabase (SQL) + MongoDB Atlas (NoSQL)
                         </p>
                     </div>
 
                     <div className="top-actions">
-                        <button
-                            type="button"
-                            className="btn"
-                            onClick={() => setMostrarFormTarea((prev) => !prev)}
-                        >
-                            {mostrarFormTarea ? 'Ocultar formulario' : '+ Nueva tarea'}
-                        </button>
+                        {seccionActiva === 'dashboard' && (
+                            <button
+                                type="button"
+                                className="btn"
+                                onClick={() => setMostrarFormTarea((prev) => !prev)}
+                            >
+                                {mostrarFormTarea ? 'Ocultar formulario' : '+ Nueva tarea'}
+                            </button>
+                        )}
                         <button
                             type="button"
                             className="btn btn-primary"
@@ -354,6 +470,242 @@ export default function App() {
                     <div className="card">
                         <p>Cargando datos de Studia...</p>
                     </div>
+                ) : seccionActiva === 'materias' ? (
+                    <section className="card">
+                        <h2 style={{ marginTop: 0 }}>Materias ({materias.length})</h2>
+
+                        <form onSubmit={handleCrearMateria} className="form-box">
+                            <div className="form-row-2">
+                                <input
+                                    type="text"
+                                    className="input-sm"
+                                    placeholder="Nombre de la materia (ej. Redes y Seguridad)"
+                                    value={nuevaMateria.nombre}
+                                    onChange={(e) =>
+                                        setNuevaMateria({ ...nuevaMateria, nombre: e.target.value })
+                                    }
+                                    required
+                                />
+
+                                <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                                    <input
+                                        type="color"
+                                        value={nuevaMateria.color}
+                                        onChange={(e) =>
+                                            setNuevaMateria({ ...nuevaMateria, color: e.target.value })
+                                        }
+                                        style={{ width: '44px', height: '36px', border: 'none', background: 'transparent' }}
+                                    />
+                                    <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
+                                        {COLORES_SUGERIDOS.map((col) => (
+                                            <button
+                                                key={col}
+                                                type="button"
+                                                onClick={() =>
+                                                    setNuevaMateria({ ...nuevaMateria, color: col })
+                                                }
+                                                style={{
+                                                    width: '22px',
+                                                    height: '22px',
+                                                    borderRadius: '50%',
+                                                    backgroundColor: col,
+                                                    border:
+                                                        nuevaMateria.color === col
+                                                            ? '2px solid #0f172a'
+                                                            : '1px solid #cbd5e1',
+                                                    padding: 0,
+                                                    cursor: 'pointer'
+                                                }}
+                                                title={col}
+                                            />
+                                        ))}
+                                    </div>
+                                </div>
+                            </div>
+
+                            <input
+                                type="text"
+                                className="input-sm"
+                                placeholder="Descripción corta (opcional)"
+                                value={nuevaMateria.descripcion}
+                                onChange={(e) =>
+                                    setNuevaMateria({
+                                        ...nuevaMateria,
+                                        descripcion: e.target.value
+                                    })
+                                }
+                            />
+
+                            <button type="submit" className="btn btn-primary">
+                                Crear materia
+                            </button>
+                        </form>
+
+                        <div className="subjects-grid">
+                            {materias.map((mat) => {
+                                const conteoTareas = tareas.filter(
+                                    (t) => String(t.materia_id) === String(mat.id)
+                                ).length;
+                                const estaEditando = materiaEditandoId === mat.id;
+
+                                return (
+                                    <div
+                                        key={mat.id}
+                                        className="subject-card"
+                                        style={{ borderLeftColor: mat.color || '#4f46e5' }}
+                                    >
+                                        {estaEditando ? (
+                                            <form
+                                                onSubmit={(e) =>
+                                                    handleGuardarEdicionMateria(e, mat.id)
+                                                }
+                                                style={{
+                                                    display: 'flex',
+                                                    flexDirection: 'column',
+                                                    gap: '8px'
+                                                }}
+                                            >
+                                                <input
+                                                    type="text"
+                                                    className="input-sm"
+                                                    value={materiaEditForm.nombre}
+                                                    onChange={(e) =>
+                                                        setMateriaEditForm({
+                                                            ...materiaEditForm,
+                                                            nombre: e.target.value
+                                                        })
+                                                    }
+                                                    required
+                                                />
+                                                <input
+                                                    type="text"
+                                                    className="input-sm"
+                                                    value={materiaEditForm.descripcion}
+                                                    onChange={(e) =>
+                                                        setMateriaEditForm({
+                                                            ...materiaEditForm,
+                                                            descripcion: e.target.value
+                                                        })
+                                                    }
+                                                />
+                                                <div
+                                                    style={{
+                                                        display: 'flex',
+                                                        alignItems: 'center',
+                                                        justifyContent: 'space-between',
+                                                        gap: '8px'
+                                                    }}
+                                                >
+                                                    <input
+                                                        type="color"
+                                                        value={materiaEditForm.color}
+                                                        onChange={(e) =>
+                                                            setMateriaEditForm({
+                                                                ...materiaEditForm,
+                                                                color: e.target.value
+                                                            })
+                                                        }
+                                                    />
+                                                    <div style={{ display: 'flex', gap: '6px' }}>
+                                                        <button
+                                                            type="submit"
+                                                            className="btn btn-primary"
+                                                        >
+                                                            Guardar
+                                                        </button>
+                                                        <button
+                                                            type="button"
+                                                            className="btn"
+                                                            onClick={() => setMateriaEditandoId(null)}
+                                                        >
+                                                            Cancelar
+                                                        </button>
+                                                    </div>
+                                                </div>
+                                            </form>
+                                        ) : (
+                                            <>
+                                                <div>
+                                                    <div
+                                                        style={{
+                                                            display: 'flex',
+                                                            alignItems: 'center',
+                                                            gap: '8px',
+                                                            fontWeight: 700,
+                                                            fontSize: '1rem'
+                                                        }}
+                                                    >
+                                                        <span
+                                                            className="dot"
+                                                            style={{
+                                                                backgroundColor:
+                                                                    mat.color || '#4f46e5'
+                                                            }}
+                                                        />
+                                                        <span>{mat.nombre}</span>
+                                                    </div>
+                                                    {mat.descripcion && (
+                                                        <p
+                                                            style={{
+                                                                margin: '6px 0 0',
+                                                                fontSize: '0.86rem',
+                                                                color: 'var(--text-secondary)'
+                                                            }}
+                                                        >
+                                                            {mat.descripcion}
+                                                        </p>
+                                                    )}
+                                                </div>
+
+                                                <div
+                                                    style={{
+                                                        display: 'flex',
+                                                        alignItems: 'center',
+                                                        justifyContent: 'space-between',
+                                                        gap: '8px',
+                                                        paddingTop: '8px',
+                                                        borderTop: '1px solid var(--border-soft)'
+                                                    }}
+                                                >
+                                                    <button
+                                                        type="button"
+                                                        className="btn"
+                                                        onClick={() => {
+                                                            setMateriaFiltro(String(mat.id));
+                                                            setSeccionActiva('dashboard');
+                                                        }}
+                                                    >
+                                                        Ver tareas ({conteoTareas})
+                                                    </button>
+
+                                                    <div style={{ display: 'flex', gap: '6px' }}>
+                                                        <button
+                                                            type="button"
+                                                            className="btn"
+                                                            onClick={() =>
+                                                                iniciarEdicionMateria(mat)
+                                                            }
+                                                        >
+                                                            Editar
+                                                        </button>
+                                                        <button
+                                                            type="button"
+                                                            className="btn-danger-ghost"
+                                                            onClick={() =>
+                                                                handleEliminarMateria(mat.id)
+                                                            }
+                                                        >
+                                                            Borrar
+                                                        </button>
+                                                    </div>
+                                                </div>
+                                            </>
+                                        )}
+                                    </div>
+                                );
+                            })}
+                        </div>
+                    </section>
                 ) : (
                     <div className="workspace-grid">
                         <section className="card">

@@ -4,7 +4,7 @@
     --bg-subtle: #f1f5f9;
     --border-soft: #e2e8f0;
     --text-primary: #0f172a;
-    --text-secondary: #64748b;
+    --text-secondary: #475569;
     --primary: #4f46e5;
     --primary-hover: #4338ca;
     --success: #10b981;
@@ -24,11 +24,14 @@ body {
     color: var(--text-primary);
 }
 
-/* Layout general con sidebar */
+h1, h2, h3, h4, .progress-header h2 {
+    color: var(--text-primary);
+}
+
 .studia-shell {
     min-height: 100vh;
     display: grid;
-    grid-template-columns: 230px 1fr;
+    grid-template-columns: 235px 1fr;
 }
 
 @media (max-width: 900px) {
@@ -51,7 +54,7 @@ body {
     align-items: center;
     gap: 10px;
     padding: 0 8px;
-    font-size: 1.2rem;
+    font-size: 1.25rem;
     font-weight: 700;
     color: var(--primary);
 }
@@ -100,7 +103,6 @@ body {
     font-weight: 600;
 }
 
-/* Área principal */
 .main-content {
     padding: 24px 28px 48px;
     max-width: 1440px;
@@ -122,6 +124,7 @@ body {
     font-size: 1.75rem;
     font-weight: 700;
     letter-spacing: -0.02em;
+    color: var(--text-primary);
 }
 
 .top-bar p {
@@ -177,7 +180,6 @@ body {
     background-color: #fef2f2;
 }
 
-/* 4 Tarjetas KPI */
 .kpi-grid {
     display: grid;
     grid-template-columns: repeat(4, 1fr);
@@ -215,7 +217,7 @@ body {
 
 .kpi-card span.kpi-title {
     font-size: 0.85rem;
-    opacity: 0.92;
+    opacity: 0.95;
     font-weight: 500;
 }
 
@@ -228,10 +230,9 @@ body {
 
 .kpi-card small.kpi-sub {
     font-size: 0.78rem;
-    opacity: 0.88;
+    opacity: 0.92;
 }
 
-/* Grid inferior: Plan/Tareas + Panel derecho (Notas e Historial) */
 .workspace-grid {
     display: grid;
     grid-template-columns: 1.45fr 1fr;
@@ -263,6 +264,7 @@ body {
 .progress-header h2 {
     margin: 0;
     font-size: 1.15rem;
+    color: var(--text-primary);
 }
 
 .progress-pct {
@@ -287,7 +289,6 @@ body {
     transition: width 0.25s ease;
 }
 
-/* Items de tarea con barra lateral de color */
 .task-list {
     display: flex;
     flex-direction: column;
@@ -324,6 +325,7 @@ body {
 .task-title {
     font-weight: 600;
     font-size: 0.96rem;
+    color: var(--text-primary);
 }
 
 .task-title.done {
@@ -388,6 +390,25 @@ body {
     border-radius: 50%;
     display: inline-block;
     flex-shrink: 0;
+}
+
+.subjects-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+    gap: 14px;
+    margin-top: 14px;
+}
+
+.subject-card {
+    border: 1px solid var(--border-soft);
+    border-left: 5px solid var(--primary);
+    border-radius: 12px;
+    padding: 14px;
+    background-color: var(--bg-surface);
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    gap: 10px;
 }
 
 .note-item {
