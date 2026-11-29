@@ -74,6 +74,10 @@ export function getTareaDetalle(id) {
 }
 
 // --- Notas de tarea (MongoDB Atlas) ---
+export function getAllNotas() {
+    return request('/notas');
+}
+
 export function getNotasByTarea(tareaId) {
     const query = tareaId ? `?tarea_id=${encodeURIComponent(tareaId)}` : '';
     return request(`/notas${query}`);
@@ -100,6 +104,10 @@ export function deleteNota(id) {
 }
 
 // --- Historial de cambios (MongoDB Atlas) ---
+export function getAllHistorial() {
+    return request('/historial');
+}
+
 export function getHistorialByTarea(tareaId) {
     const query = tareaId ? `?tarea_id=${encodeURIComponent(tareaId)}` : '';
     return request(`/historial${query}`);
